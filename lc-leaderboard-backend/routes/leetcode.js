@@ -1,6 +1,12 @@
 const express = require("express");
 const router = express.Router();
 
+// The LeetCode API (alfa) runs in its own container; set LC_API_URL to reach it.
+const LC_API_URL = process.env.LC_API_URL || "http://localhost:3001";
+const LC_USER = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,39}$/;
+const lcApi = (user, suffix = "") =>
+  `${LC_API_URL}/${encodeURIComponent(user)}${suffix}`;
+
 module.exports = (pool, cache) => {
   const fetchProblems = async (leetcodeUsername, cache) => {
     if (!leetcodeUsername) {
@@ -21,7 +27,7 @@ module.exports = (pool, cache) => {
       }
 
       const response = await fetch(
-        `http://localhost:3001/${leetcodeUsername}/acSubmission`,
+        lcApi(leetcodeUsername, "/acSubmission"),
       );
       const data = await response.json();
 
@@ -68,7 +74,7 @@ module.exports = (pool, cache) => {
       }
 
       // Fetch data from external LeetCode API
-      const response = await fetch(`http://localhost:3001/${leetcodeUsername}`);
+      const response = await fetch(lcApi(leetcodeUsername));
       const data = await response.json();
 
       // Cache the response
@@ -111,7 +117,7 @@ module.exports = (pool, cache) => {
         }
       }
 
-      const response = await fetch(`http://localhost:3001/${leetcodeUsername}`);
+      const response = await fetch(lcApi(leetcodeUsername));
       const data = await response.json();
       const localrankResult = await pool.query(
         `SELECT ranking FROM (SELECT user_id, points, RANK() OVER (ORDER BY points DESC) AS ranking FROM points) ranked_points JOIN users ON ranked_points.user_id = users.id WHERE LOWER(users.username) = LOWER($1);`,
@@ -158,10 +164,10 @@ module.exports = (pool, cache) => {
 
   router.get("/leetcode_lookup", async (req, res) => {
     const leetcodeUsername = req.headers["leetcode-username"];
-    if (!leetcodeUsername) {
+    if (!leetcodeUsername || !LC_USER.test(leetcodeUsername)) {
       return res
         .status(400)
-        .json({ message: "LeetCode username header is required" });
+        .json({ message: "Valid LeetCode username header is required" });
     }
 
     try {
@@ -185,7 +191,7 @@ module.exports = (pool, cache) => {
         });
       }
       const discordUsername = result.rows[0].discord_name;
-      const response = await fetch(`http://localhost:3001/${leetcodeUsername}`);
+      const response = await fetch(lcApi(leetcodeUsername));
       const data = await response.json();
 
       const localrankResult = await pool.query(
@@ -235,10 +241,10 @@ module.exports = (pool, cache) => {
   router.get("/leetcode_ac", async (req, res) => {
     const leetcodeUsername = req.headers["leetcode-username"];
 
-    if (!leetcodeUsername) {
+    if (!leetcodeUsername || !LC_USER.test(leetcodeUsername)) {
       return res
         .status(400)
-        .json({ message: "LeetCode username header is required" });
+        .json({ message: "Valid LeetCode username header is required" });
     }
 
     try {
@@ -250,9 +256,12 @@ module.exports = (pool, cache) => {
 
       // Fetch LeetCode stats from external API
       const response = await fetch(
-        `http://localhost:3001/${leetcodeUsername}/acSubmission`,
+        lcApi(leetcodeUsername, "/acSubmission"),
       );
       const data = await response.json();
+      if (!response.ok) {
+        return res.status(502).json({ message: "Error fetching LeetCode stats" });
+      }
 
       // Cache the response
       cache.set(`${leetcodeUsername}_ac`, data);
